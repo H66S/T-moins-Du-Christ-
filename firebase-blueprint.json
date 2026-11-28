@@ -24,6 +24,13 @@
           "description": "Verified email address, strictly private to owner.",
           "maxLength": 160
         },
+        "memberCode": {
+          "type": "string",
+          "description": "Assigned personal member identifier (e.g. RG-XXXXXX).",
+          "minLength": 5,
+          "maxLength": 24,
+          "pattern": "^RG-[A-Z0-9]+$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -35,7 +42,7 @@
           "description": "Server timestamp of last update."
         }
       },
-      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+      "required": ["uid", "displayName", "email", "memberCode", "createdAt", "updatedAt"]
     },
     "UserInteractions": {
       "title": "UserInteractions",

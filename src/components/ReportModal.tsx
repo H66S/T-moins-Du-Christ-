@@ -4,7 +4,6 @@ import { Flag, X } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   BLUEPRINT_LIMITS,
-  getAuthErrorMessage,
   validateReportDetails,
 } from '../lib/validation';
 import { submitContentReport } from '../services/reportsService';
@@ -18,7 +17,7 @@ interface ReportModalProps {
   } | null;
   currentUser: User | null;
   onClose: () => void;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onSubmitted: (message: string) => void;
 }
 
@@ -39,7 +38,6 @@ export function ReportModal({
   const [reason, setReason] = useState<ReportReason>('inappropriate');
   const [details, setDetails] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
@@ -54,22 +52,12 @@ export function ReportModal({
 
   if (!target) return null;
 
-  const handleGoogleLogin = async () => {
-    setSigningIn(true);
-    setErrorMsg(null);
-    try {
-      await onSignIn();
-    } catch (err) {
-      setErrorMsg(getAuthErrorMessage(err));
-    } finally {
-      setSigningIn(false);
-    }
-  };
+  const isVerifiedSession = Boolean(currentUser && currentUser.emailVerified);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!currentUser) {
-      await handleGoogleLogin();
+    if (!isVerifiedSession || !currentUser) {
+      onSignIn();
       return;
     }
 
@@ -133,24 +121,22 @@ export function ReportModal({
           </button>
         </div>
 
-        {!currentUser ? (
+        {!isVerifiedSession ? (
           <div className="p-6 sm:p-8 space-y-5">
             <p className="text-sm leading-relaxed text-stone-700 dark:text-stone-300">
-              Pour prévenir les abus, veuillez vous connecter avec votre compte Google avant d'envoyer un signalement à l'équipe de modération.
+              {currentUser && !currentUser.emailVerified
+                ? "Veuillez d'abord confirmer votre adresse e-mail via le lien reçu pour envoyer un signalement."
+                : "Pour prévenir les abus, veuillez vous connecter avant d'envoyer un signalement à l'équipe de modération."}
             </p>
-            {errorMsg && (
-              <p className="text-sm text-red-800 dark:text-red-400" role="alert">
-                {errorMsg}
-              </p>
-            )}
             <div className="flex items-center gap-3 pt-1">
               <button
                 type="button"
-                disabled={signingIn}
-                onClick={handleGoogleLogin}
-                className="px-5 py-2.5 text-sm font-medium bg-[#1C1917] dark:bg-amber-600 text-[#FBF9F5] dark:text-stone-950 hover:bg-[#78350F] dark:hover:bg-amber-500 transition-colors cursor-pointer disabled:opacity-60"
+                onClick={onSignIn}
+                className="px-5 py-2.5 text-sm font-medium bg-[#1C1917] dark:bg-amber-600 text-[#FBF9F5] dark:text-stone-950 hover:bg-[#78350F] dark:hover:bg-amber-500 transition-colors cursor-pointer"
               >
-                {signingIn ? 'Connexion…' : 'Continuer avec Google'}
+                {currentUser && !currentUser.emailVerified
+                  ? 'Valider mon adresse e-mail'
+                  : 'Se connecter / Créer un compte'}
               </button>
               <button
                 type="button"

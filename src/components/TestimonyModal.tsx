@@ -100,7 +100,7 @@ export function TestimonyModal({
 
   const handleSubmitEncouragement = async (e: FormEvent) => {
     e.preventDefault();
-    if (!currentUser) {
+    if (!currentUser || !currentUser.emailVerified) {
       onRequireAuth();
       return;
     }
@@ -413,9 +413,9 @@ export function TestimonyModal({
                     value={message}
                     onChange={(e) => setMessage(e.target.value)}
                     placeholder={
-                      currentUser
+                      currentUser && currentUser.emailVerified
                         ? 'Ex. Gloire à Dieu pour cette grâce, je me réjouis avec vous…'
-                        : 'Connectez-vous avec Google pour encourager ce témoin…'
+                        : 'Connectez-vous pour encourager ce témoin…'
                     }
                     className="flex-1 bg-white dark:bg-[#141210] border border-[#E5DFD3] dark:border-stone-700 px-4 py-2.5 text-sm text-stone-900 dark:text-stone-100 placeholder:text-stone-400 dark:placeholder:text-stone-500 focus:outline-none focus:border-[#78350F] dark:focus:border-amber-500"
                   />
@@ -425,7 +425,13 @@ export function TestimonyModal({
                     className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium bg-[#1C1917] dark:bg-amber-600 text-[#FBF9F5] dark:text-stone-950 hover:bg-[#78350F] dark:hover:bg-amber-500 transition-colors cursor-pointer whitespace-nowrap self-end sm:self-stretch disabled:opacity-60"
                   >
                     <Send className="w-4 h-4" />
-                    <span>{currentUser ? 'Envoyer' : 'Se connecter'}</span>
+                    <span>
+                      {currentUser && currentUser.emailVerified
+                        ? 'Envoyer'
+                        : currentUser
+                          ? "Valider l'e-mail"
+                          : 'Se connecter'}
+                    </span>
                   </button>
                 </div>
                 {errorMsg && (

@@ -122,14 +122,60 @@ export function validateReportDetails(reason: ReportReason, details: string): st
   return null;
 }
 
+export function generateMemberCode(uid: string): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let h1 = 2166136261;
+  let h2 = 2654435761;
+  for (let i = 0; i < uid.length; i++) {
+    const ch = uid.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 16777619) >>> 0;
+    h2 = Math.imul(h2 ^ (ch + i * 31), 2246822519) >>> 0;
+  }
+  let suffix = '';
+  for (let i = 0; i < 3; i++) {
+    suffix += alphabet[h1 % alphabet.length];
+    h1 = Math.floor(h1 / alphabet.length);
+  }
+  for (let i = 0; i < 3; i++) {
+    suffix += alphabet[h2 % alphabet.length];
+    h2 = Math.floor(h2 / alphabet.length);
+  }
+  return `RG-${suffix}`;
+}
+
 export function getAuthErrorMessage(error: unknown): string {
   const code =
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code)
       : '';
 
+  if (code === 'auth/email-already-in-use') {
+    return "Cette adresse e-mail possède déjà un compte. Utilisez l'onglet Connexion.";
+  }
+  if (code === 'auth/invalid-email') {
+    return "L'adresse e-mail saisie n'est pas valide.";
+  }
+  if (code === 'auth/weak-password') {
+    return 'Le mot de passe doit contenir au moins 6 caractères.';
+  }
+  if (
+    code === 'auth/user-not-found' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/invalid-credential'
+  ) {
+    return 'Adresse e-mail ou mot de passe incorrect.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Trop de tentatives récentes. Patientez quelques instants avant de réessayer.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return "La connexion par e-mail et mot de passe n'est pas encore activée dans la console Firebase.";
+  }
+  if (code === 'auth/requires-recent-login') {
+    return 'Veuillez vous reconnecter pour effectuer cette opération.';
+  }
   if (code === 'auth/popup-blocked') {
-    return 'Votre navigateur a bloqué la fenêtre de connexion Google. Autorisez les pop-ups ou ouvrez le site dans Safari/Chrome.';
+    return 'Votre navigateur a bloqué la fenêtre de connexion Google. Autorisez les pop-ups ou utilisez la connexion par e-mail.';
   }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'La connexion Google a été annulée.';
@@ -137,5 +183,5 @@ export function getAuthErrorMessage(error: unknown): string {
   if (code === 'auth/network-request-failed') {
     return 'Connexion réseau impossible. Vérifiez votre accès internet.';
   }
-  return 'La connexion Google a échoué. Veuillez réessayer.';
+  return "L'authentification a échoué. Veuillez vérifier vos informations et réessayer.";
 }

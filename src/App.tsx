@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowRight,
   Bookmark,
@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { AdminModerationPanel } from './components/AdminModerationPanel';
 import { AudioMiniBar } from './components/AudioMiniBar';
+import { AuthModal, type AuthModalMode } from './components/AuthModal';
 import { DailyVerseSection } from './components/DailyVerseSection';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { PrayerComposerModal } from './components/PrayerComposerModal';
@@ -44,8 +45,8 @@ import {
 } from './data/dailyVerses';
 import { useFocusTrap } from './hooks/useFocusTrap';
 import { useSpeechSynthesis } from './hooks/useSpeechSynthesis';
-import { auth, googleProvider } from './firebase';
-import { getAuthErrorMessage } from './lib/validation';
+import { auth } from './firebase';
+import { generateMemberCode } from './lib/validation';
 import {
   EMPTY_INTERACTIONS,
   subscribeUserInteractions,
@@ -95,6 +96,10 @@ const ADMIN_EMAIL = 'mdeuros94@gmail.com';
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authTick, setAuthTick] = useState(0);
+  const [memberCode, setMemberCode] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('login');
 
   const [theme, setTheme] = useState<ThemeMode>(() =>
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark')
@@ -222,8 +227,16 @@ export default function App() {
       setCurrentUser(user);
       setAuthReady(true);
       if (user) {
-        void ensureUserProfile(user).catch((err) => console.error(err));
+        setMemberCode(generateMemberCode(user.uid));
+        if (user.emailVerified) {
+          void ensureUserProfile(user)
+            .then((code) => {
+              if (code) setMemberCode(code);
+            })
+            .catch((err) => console.error(err));
+        }
       } else {
+        setMemberCode(null);
         setUserInteractions(EMPTY_INTERACTIONS);
         setMyTestimonies([]);
       }
@@ -345,23 +358,39 @@ export default function App() {
     [userInteractions.favoriteVerseRefs]
   );
 
+  const isVerifiedSession = Boolean(currentUser && currentUser.emailVerified && authTick >= 0);
+
   const isAdmin = Boolean(
     currentUser &&
       currentUser.email?.toLowerCase() === ADMIN_EMAIL &&
       currentUser.emailVerified
   );
 
-  const handleSignIn = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
-  }, []);
+  const openAuthModal = useCallback(
+    (mode: AuthModalMode = 'login') => {
+      setReadingTestimonyId(null);
+      setComposerOpen(false);
+      setPrayerComposerOpen(false);
+      setReportTarget(null);
+      setAuthModalMode(currentUser && !currentUser.emailVerified ? 'verify' : mode);
+      setAuthModalOpen(true);
+    },
+    [currentUser]
+  );
 
-  const handleSignInWithFeedback = useCallback(async () => {
-    try {
-      await handleSignIn();
-    } catch (err) {
-      showToast(getAuthErrorMessage(err));
+  const handleVerifiedRefresh = useCallback(async (): Promise<boolean> => {
+    if (!auth.currentUser) return false;
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    setCurrentUser(auth.currentUser);
+    setAuthTick((t) => t + 1);
+    if (auth.currentUser.emailVerified) {
+      const code = await ensureUserProfile(auth.currentUser);
+      if (code) setMemberCode(code);
+      return true;
     }
-  }, [handleSignIn, showToast]);
+    return false;
+  }, []);
 
   const handleSignOut = useCallback(async () => {
     await signOut(auth);
@@ -411,41 +440,58 @@ export default function App() {
     });
   }, []);
 
-  const handleOpenComposer = useCallback((testimonyToEdit: Testimony | null = null) => {
-    setEditingTestimony(testimonyToEdit);
-    setComposerPrefill(null);
-    setReadingTestimonyId(null);
-    setComposerOpen(true);
-  }, []);
+  const handleOpenComposer = useCallback(
+    (testimonyToEdit: Testimony | null = null) => {
+      if (!testimonyToEdit && !isVerifiedSession) {
+        openAuthModal('login');
+        return;
+      }
+      setEditingTestimony(testimonyToEdit);
+      setComposerPrefill(null);
+      setReadingTestimonyId(null);
+      setComposerOpen(true);
+    },
+    [isVerifiedSession, openAuthModal]
+  );
 
-  const handleTestifyOnDailyVerse = useCallback((verse: DailyVerse) => {
-    setEditingTestimony(null);
-    setComposerPrefill({
-      bibleVerse: `${verse.reference} — ${verse.text}`,
-      category: verse.category,
-    });
-    setReadingTestimonyId(null);
-    setComposerOpen(true);
-  }, []);
+  const handleTestifyOnDailyVerse = useCallback(
+    (verse: DailyVerse) => {
+      if (!isVerifiedSession) {
+        openAuthModal('login');
+        return;
+      }
+      setEditingTestimony(null);
+      setComposerPrefill({
+        bibleVerse: `${verse.reference} — ${verse.text}`,
+        category: verse.category,
+      });
+      setReadingTestimonyId(null);
+      setComposerOpen(true);
+    },
+    [isVerifiedSession, openAuthModal]
+  );
 
-  const handleTestifyFromPrayer = useCallback((request: PrayerRequest) => {
-    setEditingTestimony(null);
-    setComposerPrefill({
-      title: `Exaucement : ${request.title}`,
-      story: `Sujet confié précédemment : ${request.request}\n\nCe que Dieu a accompli :\n`,
-      category: request.category,
-    });
-    setComposerOpen(true);
-  }, []);
+  const handleTestifyFromPrayer = useCallback(
+    (request: PrayerRequest) => {
+      if (!isVerifiedSession) {
+        openAuthModal('login');
+        return;
+      }
+      setEditingTestimony(null);
+      setComposerPrefill({
+        title: `Exaucement : ${request.title}`,
+        story: `Sujet confié précédemment : ${request.request}\n\nCe que Dieu a accompli :\n`,
+        category: request.category,
+      });
+      setComposerOpen(true);
+    },
+    [isVerifiedSession, openAuthModal]
+  );
 
   const handleToggleFavoriteVerse = useCallback(
     async (verse: DailyVerse) => {
-      if (!currentUser) {
-        try {
-          await handleSignIn();
-        } catch (err) {
-          showToast(getAuthErrorMessage(err));
-        }
+      if (!currentUser || !currentUser.emailVerified) {
+        openAuthModal('login');
         return;
       }
       try {
@@ -460,17 +506,13 @@ export default function App() {
         showToast("Impossible d'enregistrer ce verset pour le moment.");
       }
     },
-    [currentUser, handleSignIn, showToast]
+    [currentUser, openAuthModal, showToast]
   );
 
   const handleToggleAmen = useCallback(
     async (testimony: Testimony) => {
-      if (!currentUser) {
-        try {
-          await handleSignIn();
-        } catch (err) {
-          showToast(getAuthErrorMessage(err));
-        }
+      if (!currentUser || !currentUser.emailVerified) {
+        openAuthModal('login');
         return;
       }
       if (togglingAmenIds.has(testimony.id)) return;
@@ -498,7 +540,7 @@ export default function App() {
         });
       }
     },
-    [currentUser, handleSignIn, showToast, togglingAmenIds, userAmens]
+    [currentUser, openAuthModal, showToast, togglingAmenIds, userAmens]
   );
 
   const handleDeleteTestimony = useCallback(
@@ -517,12 +559,8 @@ export default function App() {
 
   const handleAcceptToPray = useCallback(
     async (request: PrayerRequest) => {
-      if (!currentUser) {
-        try {
-          await handleSignIn();
-        } catch (err) {
-          showToast(getAuthErrorMessage(err));
-        }
+      if (!currentUser || !currentUser.emailVerified) {
+        openAuthModal('login');
         return;
       }
       if (busyPrayerIds.has(request.id)) return;
@@ -541,7 +579,7 @@ export default function App() {
         });
       }
     },
-    [busyPrayerIds, currentUser, handleSignIn, showToast]
+    [busyPrayerIds, currentUser, openAuthModal, showToast]
   );
 
   const handleConfirmPrayerHeard = useCallback(
@@ -786,7 +824,7 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {currentUser && (
+            {currentUser ? (
               <NotificationsPanel
                 notifications={notifications}
                 unreadCount={unreadNotificationsCount}
@@ -795,6 +833,14 @@ export default function App() {
                 onDeleteNotification={handleDeleteNotification}
                 onClearRead={handleClearReadNotifications}
               />
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAuthModal('login')}
+                className="px-3 py-2 text-xs sm:text-sm font-medium border border-[#E5DFD3] dark:border-stone-700 bg-white dark:bg-[#1E1B18] text-stone-800 dark:text-stone-200 hover:border-[#78350F] dark:hover:border-amber-500 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                Connexion
+              </button>
             )}
             <button
               type="button"
@@ -807,6 +853,28 @@ export default function App() {
           </div>
         </div>
       </header>
+
+      {currentUser && !currentUser.emailVerified && (
+        <div className="bg-[#F3EFE7] dark:bg-[#1E1B18] border-b border-[#E5DFD3] dark:border-stone-800 px-6 py-2.5">
+          <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs">
+            <p className="text-stone-700 dark:text-stone-300">
+              Identifiant attribué :{' '}
+              <strong className="font-mono font-semibold text-stone-900 dark:text-stone-100">
+                {memberCode || generateMemberCode(currentUser.uid)}
+              </strong>{' '}
+              — Confirmez le lien envoyé à{' '}
+              <strong className="font-medium">{currentUser.email}</strong> pour débloquer la publication et les prières.
+            </p>
+            <button
+              type="button"
+              onClick={() => openAuthModal('verify')}
+              className="font-medium text-[#78350F] dark:text-amber-400 underline underline-offset-4 cursor-pointer whitespace-nowrap"
+            >
+              Valider mon e-mail
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
@@ -894,6 +962,52 @@ export default function App() {
             </div>
 
             <div className="space-y-4 pt-6 border-t border-[#E5DFD3] dark:border-stone-800">
+              {currentUser ? (
+                <div className="space-y-2 pb-2 border-b border-[#E5DFD3] dark:border-stone-800">
+                  <p className="text-xs text-stone-600 dark:text-stone-400">
+                    ID :{' '}
+                    <span className="font-mono font-semibold text-stone-900 dark:text-stone-100">
+                      {memberCode || generateMemberCode(currentUser.uid)}
+                    </span>
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    {!currentUser.emailVerified && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          openAuthModal('verify');
+                        }}
+                        className="text-xs font-medium text-[#78350F] dark:text-amber-400 underline underline-offset-4 cursor-pointer"
+                      >
+                        Valider mon e-mail
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        void handleSignOut();
+                      }}
+                      className="inline-flex items-center gap-1.5 text-sm font-medium text-stone-700 dark:text-stone-300 hover:text-[#78350F] dark:hover:text-amber-400 cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Déconnexion</span>
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openAuthModal('login');
+                  }}
+                  className="w-full px-4 py-2 text-sm font-medium bg-[#1C1917] dark:bg-amber-600 text-[#FBF9F5] dark:text-stone-950 hover:bg-[#78350F] dark:hover:bg-amber-500 transition-colors cursor-pointer"
+                >
+                  Connexion / Créer un compte
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
@@ -981,6 +1095,10 @@ export default function App() {
                       </strong>
                     </span>
                     <span aria-hidden="true">·</span>
+                    <span className="font-mono font-medium text-[#78350F] dark:text-amber-400">
+                      ID : {memberCode || generateMemberCode(currentUser.uid)}
+                    </span>
+                    <span aria-hidden="true">·</span>
                     <a
                       href="#temoignages"
                       onClick={() => setViewMode('journal')}
@@ -998,13 +1116,23 @@ export default function App() {
                     </button>
                   </>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => void handleSignInWithFeedback()}
-                    className="text-stone-600 dark:text-stone-400 hover:text-[#78350F] dark:hover:text-amber-400 underline underline-offset-4 cursor-pointer"
-                  >
-                    Se connecter avec Google pour témoigner ou prier
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('login')}
+                      className="text-stone-700 dark:text-stone-200 hover:text-[#78350F] dark:hover:text-amber-400 underline underline-offset-4 cursor-pointer font-medium"
+                    >
+                      Se connecter
+                    </button>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={() => openAuthModal('register')}
+                      className="text-stone-600 dark:text-stone-400 hover:text-[#78350F] dark:hover:text-amber-400 underline underline-offset-4 cursor-pointer"
+                    >
+                      Première connexion (créer un compte)
+                    </button>
+                  </>
                 )}
 
                 <span aria-hidden="true" className="hidden sm:inline">
@@ -1251,15 +1379,24 @@ export default function App() {
                 Votre journal personnel de gratitude
               </h2>
               <p className="text-sm sm:text-base leading-relaxed text-stone-600 dark:text-stone-300">
-                Connectez-vous avec votre compte Google pour retrouver vos témoignages publiés, vos récits privés et vos versets favoris.
+                Connectez-vous avec votre adresse e-mail et votre mot de passe (ou Google) pour retrouver vos témoignages publiés, vos récits privés et vos versets favoris.
               </p>
-              <button
-                type="button"
-                onClick={() => void handleSignInWithFeedback()}
-                className="px-6 py-3 text-sm font-medium bg-[#1C1917] dark:bg-amber-600 text-[#FBF9F5] dark:text-stone-950 hover:bg-[#78350F] dark:hover:bg-amber-500 transition-colors cursor-pointer"
-              >
-                Se connecter avec Google
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('login')}
+                  className="px-6 py-3 text-sm font-medium bg-[#1C1917] dark:bg-amber-600 text-[#FBF9F5] dark:text-stone-950 hover:bg-[#78350F] dark:hover:bg-amber-500 transition-colors cursor-pointer"
+                >
+                  Se connecter
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAuthModal('register')}
+                  className="px-5 py-3 text-sm font-medium border border-[#E5DFD3] dark:border-stone-700 bg-white dark:bg-[#141210] text-stone-800 dark:text-stone-200 hover:border-[#78350F] transition-colors cursor-pointer"
+                >
+                  Première connexion
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -1270,6 +1407,9 @@ export default function App() {
                       Journal de{' '}
                       <span className="font-medium text-stone-900 dark:text-stone-100">
                         {currentUser.displayName || currentUser.email}
+                      </span>{' '}
+                      <span className="font-mono text-xs text-[#78350F] dark:text-amber-400">
+                        ({memberCode || generateMemberCode(currentUser.uid)})
                       </span>{' '}
                       <span className="text-stone-500 dark:text-stone-400">
                         — Retrouvez ici vos récits publics, vos notes privées et vos versets sauvegardés.
@@ -1852,7 +1992,7 @@ export default function App() {
             title: t.title,
           })
         }
-        onRequireAuth={() => void handleSignInWithFeedback()}
+        onRequireAuth={() => openAuthModal('login')}
       />
 
       <TestimonyComposerModal
@@ -1865,7 +2005,7 @@ export default function App() {
           setEditingTestimony(null);
           setComposerPrefill(null);
         }}
-        onSignIn={handleSignIn}
+        onSignIn={() => openAuthModal('login')}
         onSaved={(msg) => showToast(msg)}
       />
 
@@ -1877,7 +2017,7 @@ export default function App() {
           setPrayerComposerOpen(false);
           setEditingPrayerRequest(null);
         }}
-        onSignIn={handleSignIn}
+        onSignIn={() => openAuthModal('login')}
         onSaved={(msg) => showToast(msg)}
       />
 
@@ -1885,7 +2025,7 @@ export default function App() {
         target={reportTarget}
         currentUser={currentUser}
         onClose={() => setReportTarget(null)}
-        onSignIn={handleSignIn}
+        onSignIn={() => openAuthModal('login')}
         onSubmitted={(msg) => showToast(msg)}
       />
 
@@ -1893,6 +2033,16 @@ export default function App() {
         data={shareCardData}
         onClose={() => setShareCardData(null)}
         onNotify={(msg) => showToast(msg)}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        initialMode={authModalMode}
+        currentUser={currentUser}
+        memberCode={memberCode}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthenticated={(msg) => showToast(msg)}
+        onVerifiedRefresh={handleVerifiedRefresh}
       />
     </div>
   );

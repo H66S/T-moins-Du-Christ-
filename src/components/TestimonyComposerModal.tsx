@@ -4,7 +4,6 @@ import { X } from 'lucide-react';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import {
   BLUEPRINT_LIMITS,
-  getAuthErrorMessage,
   validateTestimonyInput,
 } from '../lib/validation';
 import { createTestimony, updateTestimony } from '../services/testimoniesService';
@@ -28,7 +27,7 @@ interface TestimonyComposerModalProps {
   prefill?: TestimonyComposerPrefill | null;
   currentUser: User | null;
   onClose: () => void;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => void;
   onSaved: (message: string) => void;
 }
 
@@ -49,7 +48,6 @@ export function TestimonyComposerModal({
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [status, setStatus] = useState<TestimonyStatus>('published');
   const [submitting, setSubmitting] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
 
@@ -87,22 +85,12 @@ export function TestimonyComposerModal({
 
   if (!isOpen) return null;
 
-  const handleGoogleLogin = async () => {
-    setSigningIn(true);
-    setErrorMsg(null);
-    try {
-      await onSignIn();
-    } catch (err) {
-      setErrorMsg(getAuthErrorMessage(err));
-    } finally {
-      setSigningIn(false);
-    }
-  };
+  const isVerifiedSession = Boolean(currentUser && currentUser.emailVerified);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!currentUser) {
-      await handleGoogleLogin();
+    if (!isVerifiedSession || !currentUser) {
+      onSignIn();
       return;
     }
 
@@ -175,24 +163,22 @@ export function TestimonyComposerModal({
           </button>
         </div>
 
-        {!currentUser ? (
+        {!isVerifiedSession ? (
           <div className="p-8 sm:p-10 space-y-6">
             <p className="text-base leading-relaxed text-stone-700 dark:text-stone-300">
-              Pour préserver la bienveillance et l'authenticité des témoignages partagés sur Récits de Grâce, connectez-vous simplement avec votre compte Google. Vous pourrez choisir de publier sous votre nom ou de manière anonyme.
+              {currentUser && !currentUser.emailVerified
+                ? "Veuillez d'abord confirmer votre adresse e-mail via le lien reçu pour publier un témoignage."
+                : "Pour préserver la bienveillance et l'authenticité des témoignages partagés sur Récits de Grâce, connectez-vous ou créez votre compte personnel. Vous pourrez choisir de publier sous votre nom ou de manière anonyme."}
             </p>
-            {errorMsg && (
-              <p className="text-sm text-red-800 dark:text-red-400" role="alert">
-                {errorMsg}
-              </p>
-            )}
             <div className="flex items-center gap-4 pt-2">
               <button
                 type="button"
-                disabled={signingIn}
-                onClick={handleGoogleLogin}
-                className="px-6 py-3 text-sm font-medium bg-[#1C1917] dark:bg-amber-600 text-[#FBF9F5] dark:text-stone-950 hover:bg-[#78350F] dark:hover:bg-amber-500 transition-colors cursor-pointer disabled:opacity-60"
+                onClick={onSignIn}
+                className="px-6 py-3 text-sm font-medium bg-[#1C1917] dark:bg-amber-600 text-[#FBF9F5] dark:text-stone-950 hover:bg-[#78350F] dark:hover:bg-amber-500 transition-colors cursor-pointer"
               >
-                {signingIn ? 'Connexion en cours…' : 'Continuer avec Google'}
+                {currentUser && !currentUser.emailVerified
+                  ? 'Valider mon adresse e-mail'
+                  : 'Se connecter / Créer un compte'}
               </button>
               <button
                 type="button"

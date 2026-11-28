@@ -18,6 +18,7 @@ import type { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   BLUEPRINT_LIMITS,
+  generateMemberCode,
   generateSafeDocId,
   isValidFirestoreId,
   sanitizeText,
@@ -50,10 +51,15 @@ function sortByCreatedAtAsc<T extends { createdAt: { toMillis: () => number } | 
   });
 }
 
-export async function ensureUserProfile(user: User): Promise<void> {
+export async function ensureUserProfile(user: User): Promise<string | null> {
   if (!isValidFirestoreId(user.uid) || !user.email) {
-    return;
+    return null;
   }
+  const fallbackMemberCode = generateMemberCode(user.uid);
+  if (!user.emailVerified) {
+    return fallbackMemberCode;
+  }
+
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   const displayName = sanitizeText(
@@ -69,15 +75,24 @@ export async function ensureUserProfile(user: User): Promise<void> {
         uid: user.uid,
         displayName,
         email,
+        memberCode: fallbackMemberCode,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      return fallbackMemberCode;
     } else {
+      const existingData = existing.data();
+      const memberCode =
+        typeof existingData?.memberCode === 'string' && /^RG-[A-Z0-9]+$/.test(existingData.memberCode)
+          ? existingData.memberCode
+          : fallbackMemberCode;
       await updateDoc(ref, {
         displayName,
         email,
+        memberCode,
         updatedAt: serverTimestamp(),
       });
+      return memberCode;
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
