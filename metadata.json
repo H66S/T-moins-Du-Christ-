@@ -1,0 +1,6 @@
+{
+  "name": "Récits de Grâce",
+  "description": "Un espace communautaire et recueilli pour partager et lire des témoignages sur ce que Dieu a accompli dans nos vies.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

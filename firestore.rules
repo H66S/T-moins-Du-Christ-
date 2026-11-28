@@ -1,0 +1,534 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mdeuros94@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isBoundedStringArray(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
+    }
+
+    function isValidUserInteractions(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'amenedTestimonyIds', 'committedPrayerIds',
+          'prayedPrayerIds', 'favoriteVerseRefs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'amenedTestimonyIds', 'committedPrayerIds',
+          'prayedPrayerIds', 'favoriteVerseRefs', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid) && data.uid == userId && data.uid == request.auth.uid
+        && isBoundedStringArray(data.amenedTestimonyIds, 500)
+        && isBoundedStringArray(data.committedPrayerIds, 500)
+        && isBoundedStringArray(data.prayedPrayerIds, 500)
+        && isBoundedStringArray(data.favoriteVerseRefs, 100)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserNotification(data) {
+      return data.keys().hasAll([
+          'recipientId', 'actorId', 'actorName', 'type',
+          'targetType', 'targetId', 'targetTitle', 'read', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'recipientId', 'actorId', 'actorName', 'type',
+          'targetType', 'targetId', 'targetTitle', 'read', 'createdAt'
+        ])
+        && data.recipientId is string && isValidId(data.recipientId)
+        && data.actorId is string && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80
+        && data.type is string && data.type in ['amen', 'prayer_heard']
+        && data.targetType is string && data.targetType in ['testimony', 'prayer']
+        && data.targetId is string && isValidId(data.targetId)
+        && data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 140
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCategory(category) {
+      return category in ['Guérison', 'Provision', 'Paix', 'Famille', 'Délivrance', 'Orientation'];
+    }
+
+    function isValidTestimony(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'isAnonymous', 'title', 'story',
+          'category', 'bibleVerse', 'status', 'amensCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'isAnonymous', 'title', 'story',
+          'category', 'bibleVerse', 'status', 'amensCount', 'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.isAnonymous is bool
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 140
+        && data.story is string && data.story.size() >= 20 && data.story.size() <= 4000
+        && data.category is string && isValidCategory(data.category)
+        && data.bibleVerse is string && data.bibleVerse.size() <= 320
+        && data.status is string && data.status in ['published', 'private']
+        && data.amensCount is int && data.amensCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAmen(data, userId) {
+      return data.keys().hasAll(['userId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'createdAt'])
+        && data.userId is string && isValidId(data.userId) && data.userId == userId && data.userId == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEncouragement(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'message', 'isPublicParent', 'createdAt'])
+        && data.keys().hasOnly(['authorId', 'authorName', 'message', 'isPublicParent', 'createdAt'])
+        && data.authorId is string && isValidId(data.authorId) && data.authorId == request.auth.uid
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.message is string && data.message.size() >= 3 && data.message.size() <= 600
+        && data.isPublicParent is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPrayerRequest(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'isAnonymous', 'title', 'request',
+          'category', 'status', 'isPublic', 'prayersCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'isAnonymous', 'title', 'request',
+          'category', 'status', 'isPublic', 'prayersCount', 'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.isAnonymous is bool
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 120
+        && data.request is string && data.request.size() >= 10 && data.request.size() <= 2000
+        && data.category is string && isValidCategory(data.category)
+        && data.status is string && data.status in ['open', 'answered']
+        && data.isPublic is bool && data.isPublic == true
+        && data.prayersCount is int && data.prayersCount >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrayerCommitment(data, userId) {
+      return data.keys().hasAll(['userId', 'stage', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'stage', 'createdAt', 'updatedAt'])
+        && data.userId is string && isValidId(data.userId) && data.userId == userId && data.userId == request.auth.uid
+        && data.stage is string && data.stage in ['committed', 'prayed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContentReport(data) {
+      return data.keys().hasAll([
+          'reporterId', 'targetType', 'targetId', 'targetTitle',
+          'reason', 'details', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterId', 'targetType', 'targetId', 'targetTitle',
+          'reason', 'details', 'status', 'createdAt'
+        ])
+        && data.reporterId is string && isValidId(data.reporterId)
+        && data.targetType is string && data.targetType in ['testimony', 'prayer']
+        && data.targetId is string && isValidId(data.targetId)
+        && data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 140
+        && data.reason is string && data.reason in ['spam', 'inappropriate', 'offtopic', 'other']
+        && data.details is string && data.details.size() <= 500
+        && data.status is string && data.status in ['pending', 'resolved', 'dismissed']
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Private User Profiles (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt'])
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+
+      // 1b. Private Owner-Only Interactions Cache (Eliminates N+1 reads)
+      match /private/interactions {
+        allow get: if isValidId(userId) && isOwner(userId);
+        allow list: if false;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidUserInteractions(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidUserInteractions(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'amenedTestimonyIds', 'committedPrayerIds',
+            'prayedPrayerIds', 'favoriteVerseRefs', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // 1c. Real-Time Owner-Only Notifications
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().recipientId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(notificationId)
+          && isValidUserNotification(incoming())
+          && incoming().recipientId == userId
+          && incoming().actorId == request.auth.uid
+          && incoming().actorId != userId
+          && incoming().read == false
+          && incoming().createdAt == request.time
+          && (
+            (
+              incoming().type == 'amen'
+              && incoming().targetType == 'testimony'
+              && get(/databases/$(database)/documents/testimonies/$(incoming().targetId)).data.authorId == userId
+              && get(/databases/$(database)/documents/testimonies/$(incoming().targetId)).data.status == 'published'
+              && !exists(/databases/$(database)/documents/testimonies/$(incoming().targetId)/amens/$(request.auth.uid))
+              && existsAfter(/databases/$(database)/documents/testimonies/$(incoming().targetId)/amens/$(request.auth.uid))
+              && getAfter(/databases/$(database)/documents/testimonies/$(incoming().targetId)).data.amensCount
+                 == get(/databases/$(database)/documents/testimonies/$(incoming().targetId)).data.amensCount + 1
+            )
+            ||
+            (
+              incoming().type == 'prayer_heard'
+              && incoming().targetType == 'prayer'
+              && get(/databases/$(database)/documents/prayerRequests/$(incoming().targetId)).data.authorId == userId
+              && get(/databases/$(database)/documents/prayerRequests/$(incoming().targetId)).data.isPublic == true
+              && get(/databases/$(database)/documents/prayerRequests/$(incoming().targetId)/commitments/$(request.auth.uid)).data.stage == 'committed'
+              && getAfter(/databases/$(database)/documents/prayerRequests/$(incoming().targetId)/commitments/$(request.auth.uid)).data.stage == 'prayed'
+              && getAfter(/databases/$(database)/documents/prayerRequests/$(incoming().targetId)).data.prayersCount
+                 == get(/databases/$(database)/documents/prayerRequests/$(incoming().targetId)).data.prayersCount + 1
+            )
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(notificationId)
+          && isOwner(userId)
+          && isValidUserNotification(incoming())
+          && incoming().recipientId == existing().recipientId
+          && incoming().actorId == existing().actorId
+          && incoming().actorName == existing().actorName
+          && incoming().type == existing().type
+          && incoming().targetType == existing().targetType
+          && incoming().targetId == existing().targetId
+          && incoming().targetTitle == existing().targetTitle
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+          && existing().read == false
+          && incoming().read == true;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(notificationId)
+          && isOwner(userId);
+      }
+    }
+
+    // 2. Community Testimonies
+    match /testimonies/{testimonyId} {
+      allow get: if isValidId(testimonyId)
+        && (existing().status == 'published' || (isSignedIn() && existing().authorId == request.auth.uid) || isAdmin());
+
+      allow list: if existing().status == 'published'
+        || (isSignedIn() && existing().authorId == request.auth.uid)
+        || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(testimonyId)
+        && isValidTestimony(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().amensCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(testimonyId)
+        && isValidTestimony(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          // Action 1: Author updates their own testimony content or visibility
+          (
+            existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName', 'isAnonymous', 'title', 'story',
+              'category', 'bibleVerse', 'status', 'updatedAt'
+            ])
+            && incoming().amensCount == existing().amensCount
+          )
+          ||
+          // Action 2: Verified user atomically adds an Amen
+          (
+            existing().status == 'published'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['amensCount', 'updatedAt'])
+            && incoming().amensCount == existing().amensCount + 1
+            && !exists(/databases/$(database)/documents/testimonies/$(testimonyId)/amens/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/testimonies/$(testimonyId)/amens/$(request.auth.uid))
+          )
+          ||
+          // Action 3: Verified user atomically removes their Amen
+          (
+            existing().status == 'published'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['amensCount', 'updatedAt'])
+            && existing().amensCount > 0
+            && incoming().amensCount == existing().amensCount - 1
+            && exists(/databases/$(database)/documents/testimonies/$(testimonyId)/amens/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/testimonies/$(testimonyId)/amens/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(testimonyId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+
+      // 3. Per-User Amen Affirmations (Master Gate + Atomicity)
+      match /amens/{userId} {
+        allow get: if isValidId(testimonyId) && isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+
+        allow create: if isVerifiedUser()
+          && isValidId(testimonyId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidAmen(incoming(), userId)
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/testimonies/$(testimonyId)).data.status == 'published'
+          && getAfter(/databases/$(database)/documents/testimonies/$(testimonyId)).data.amensCount
+             == get(/databases/$(database)/documents/testimonies/$(testimonyId)).data.amensCount + 1;
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(testimonyId)
+          && isValidId(userId)
+          && (
+            (
+              isOwner(userId)
+              && get(/databases/$(database)/documents/testimonies/$(testimonyId)).data.status == 'published'
+              && getAfter(/databases/$(database)/documents/testimonies/$(testimonyId)).data.amensCount
+                 == get(/databases/$(database)/documents/testimonies/$(testimonyId)).data.amensCount - 1
+            )
+            ||
+            (
+              (get(/databases/$(database)/documents/testimonies/$(testimonyId)).data.authorId == request.auth.uid || isAdmin())
+              && !existsAfter(/databases/$(database)/documents/testimonies/$(testimonyId))
+            )
+          );
+      }
+
+      // 4. Encouragements & Prayers Subcollection
+      match /encouragements/{encouragementId} {
+        allow get: if isValidId(testimonyId)
+          && isValidId(encouragementId)
+          && (existing().isPublicParent == true || (isSignedIn() && existing().authorId == request.auth.uid) || isAdmin());
+
+        allow list: if existing().isPublicParent == true
+          || (isSignedIn() && existing().authorId == request.auth.uid)
+          || isAdmin();
+
+        allow create: if isVerifiedUser()
+          && isValidId(testimonyId)
+          && isValidId(encouragementId)
+          && isValidEncouragement(incoming())
+          && incoming().isPublicParent == true
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/testimonies/$(testimonyId)).data.status == 'published';
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(testimonyId)
+          && isValidId(encouragementId)
+          && (
+            existing().authorId == request.auth.uid
+            || isAdmin()
+            || (
+              get(/databases/$(database)/documents/testimonies/$(testimonyId)).data.authorId == request.auth.uid
+              && !existsAfter(/databases/$(database)/documents/testimonies/$(testimonyId))
+            )
+          );
+      }
+    }
+
+    // 5. Community Prayer Requests
+    match /prayerRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && (existing().isPublic == true || (isSignedIn() && existing().authorId == request.auth.uid) || isAdmin());
+
+      allow list: if existing().isPublic == true
+        || (isSignedIn() && existing().authorId == request.auth.uid)
+        || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidPrayerRequest(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().prayersCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidPrayerRequest(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().isPublic == existing().isPublic
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          ||
+          // Action 1: Author updates their prayer request or marks it answered
+          (
+            existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'authorName', 'isAnonymous', 'title', 'request', 'category', 'status', 'updatedAt'
+            ])
+            && incoming().prayersCount == existing().prayersCount
+          )
+          ||
+          // Action 2: Community member confirms prayer completed ("Dieu a déjà entendu tes prières")
+          (
+            existing().isPublic == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['prayersCount', 'updatedAt'])
+            && incoming().prayersCount == existing().prayersCount + 1
+            && get(/databases/$(database)/documents/prayerRequests/$(requestId)/commitments/$(request.auth.uid)).data.stage == 'committed'
+            && getAfter(/databases/$(database)/documents/prayerRequests/$(requestId)/commitments/$(request.auth.uid)).data.stage == 'prayed'
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(requestId)
+        && (existing().authorId == request.auth.uid || isAdmin());
+
+      // 6. Per-User Prayer Commitments
+      match /commitments/{userId} {
+        allow get: if isValidId(requestId) && isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow list: if (isSignedIn() && existing().userId == request.auth.uid) || isAdmin();
+
+        allow create: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidPrayerCommitment(incoming(), userId)
+          && incoming().stage == 'committed'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/prayerRequests/$(requestId))
+          && get(/databases/$(database)/documents/prayerRequests/$(requestId)).data.isPublic == true;
+
+        allow update: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(userId)
+          && isOwner(userId)
+          && isValidPrayerCommitment(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['stage', 'updatedAt'])
+          && existing().stage == 'committed'
+          && incoming().stage == 'prayed'
+          && getAfter(/databases/$(database)/documents/prayerRequests/$(requestId)).data.prayersCount
+             == get(/databases/$(database)/documents/prayerRequests/$(requestId)).data.prayersCount + 1;
+
+        allow delete: if isVerifiedUser()
+          && isValidId(requestId)
+          && isValidId(userId)
+          && (get(/databases/$(database)/documents/prayerRequests/$(requestId)).data.authorId == request.auth.uid || isAdmin())
+          && !existsAfter(/databases/$(database)/documents/prayerRequests/$(requestId));
+      }
+    }
+
+    // 7. Moderation Reports (Created by verified users, reviewed exclusively by admins)
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidContentReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidContentReport(incoming())
+        && incoming().reporterId == existing().reporterId
+        && incoming().targetType == existing().targetType
+        && incoming().targetId == existing().targetId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+  }
+}

@@ -1,0 +1,495 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile isolated by owner UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public display name preference.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address, strictly private to owner.",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "UserInteractions": {
+      "title": "UserInteractions",
+      "description": "Private owner-only index of user Amens, prayer commitments, and favorite verses to avoid N+1 reads.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "amenedTestimonyIds": {
+          "type": "array",
+          "description": "Bounded list of testimony IDs the user affirmed with Amen."
+        },
+        "committedPrayerIds": {
+          "type": "array",
+          "description": "Bounded list of prayer request IDs the user accepted to pray for."
+        },
+        "prayedPrayerIds": {
+          "type": "array",
+          "description": "Bounded list of prayer request IDs confirmed as prayed."
+        },
+        "favoriteVerseRefs": {
+          "type": "array",
+          "description": "Bounded list of daily verse references saved by the user."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "uid",
+        "amenedTestimonyIds",
+        "committedPrayerIds",
+        "prayedPrayerIds",
+        "favoriteVerseRefs",
+        "updatedAt"
+      ]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "Real-time notification sent to an author when someone prays for their prayer request or leaves an Amen on their testimony.",
+      "type": "object",
+      "properties": {
+        "recipientId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the notification recipient.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user who triggered the notification.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorName": {
+          "type": "string",
+          "description": "Display name of the user who prayed or said Amen.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "type": {
+          "type": "string",
+          "description": "Notification event kind.",
+          "enum": ["amen", "prayer_heard"]
+        },
+        "targetType": {
+          "type": "string",
+          "description": "Target content type.",
+          "enum": ["testimony", "prayer"]
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Document ID of the target testimony or prayer request.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetTitle": {
+          "type": "string",
+          "description": "Title of the testimony or prayer request.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "read": {
+          "type": "boolean",
+          "description": "Whether the recipient has read the notification."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of notification creation."
+        }
+      },
+      "required": [
+        "recipientId",
+        "actorId",
+        "actorName",
+        "type",
+        "targetType",
+        "targetId",
+        "targetTitle",
+        "read",
+        "createdAt"
+      ]
+    },
+    "Testimony": {
+      "title": "Testimony",
+      "description": "A user testimony recounting what God has done in their life.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the testimony author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name shown on the testimony (or anonymous label).",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "isAnonymous": {
+          "type": "boolean",
+          "description": "Whether the author chose to publish anonymously."
+        },
+        "title": {
+          "type": "string",
+          "description": "Title of the testimony.",
+          "minLength": 4,
+          "maxLength": 140
+        },
+        "story": {
+          "type": "string",
+          "description": "Full written testimony prose.",
+          "minLength": 20,
+          "maxLength": 4000
+        },
+        "category": {
+          "type": "string",
+          "description": "Spiritual category of the testimony.",
+          "enum": ["Guérison", "Provision", "Paix", "Famille", "Délivrance", "Orientation"]
+        },
+        "bibleVerse": {
+          "type": "string",
+          "description": "Optional biblical reference or verse associated with the testimony.",
+          "maxLength": 320
+        },
+        "status": {
+          "type": "string",
+          "description": "Publication visibility status.",
+          "enum": ["published", "private"]
+        },
+        "amensCount": {
+          "type": "number",
+          "description": "Total number of Amen affirmations received."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the testimony was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the testimony was last updated."
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "isAnonymous",
+        "title",
+        "story",
+        "category",
+        "bibleVerse",
+        "status",
+        "amensCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Amen": {
+      "title": "Amen",
+      "description": "A user's Amen affirmation on a published testimony.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the user giving the Amen.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the Amen."
+        }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "Encouragement": {
+      "title": "Encouragement",
+      "description": "A brief prayer or word of encouragement left on a published testimony.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "description": "UID of the encouragement author.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name of the encouragement author.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "message": {
+          "type": "string",
+          "description": "Encouragement or short prayer text.",
+          "minLength": 3,
+          "maxLength": 600
+        },
+        "isPublicParent": {
+          "type": "boolean",
+          "description": "True when verified at creation against a published parent testimony."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        }
+      },
+      "required": ["authorId", "authorName", "message", "isPublicParent", "createdAt"]
+    },
+    "PrayerRequest": {
+      "title": "PrayerRequest",
+      "description": "A community prayer request submitted by a user asking others to pray.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the prayer requester.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Display name or anonymous label.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "isAnonymous": {
+          "type": "boolean",
+          "description": "Whether the requester chose to post anonymously."
+        },
+        "title": {
+          "type": "string",
+          "description": "Short title of the prayer request.",
+          "minLength": 4,
+          "maxLength": 120
+        },
+        "request": {
+          "type": "string",
+          "description": "Detailed prayer request description.",
+          "minLength": 10,
+          "maxLength": 2000
+        },
+        "category": {
+          "type": "string",
+          "description": "Spiritual category of the prayer request.",
+          "enum": ["Guérison", "Provision", "Paix", "Famille", "Délivrance", "Orientation"]
+        },
+        "status": {
+          "type": "string",
+          "description": "Current prayer status.",
+          "enum": ["open", "answered"]
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Always true for community prayer requests."
+        },
+        "prayersCount": {
+          "type": "number",
+          "description": "Count of completed prayer confirmations ('Dieu a déjà entendu tes prières')."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "isAnonymous",
+        "title",
+        "request",
+        "category",
+        "status",
+        "isPublic",
+        "prayersCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrayerCommitment": {
+      "title": "PrayerCommitment",
+      "description": "Tracks a user's commitment to pray for a prayer request and confirmation once completed.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID of the user committing to pray.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stage": {
+          "type": "string",
+          "description": "Commitment progression stage.",
+          "enum": ["committed", "prayed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user accepted to pray."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user confirmed prayer completion."
+        }
+      },
+      "required": ["userId", "stage", "createdAt", "updatedAt"]
+    },
+    "ContentReport": {
+      "title": "ContentReport",
+      "description": "Community moderation report submitted by a verified user for review by admins.",
+      "type": "object",
+      "properties": {
+        "reporterId": {
+          "type": "string",
+          "description": "UID of the reporting user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetType": {
+          "type": "string",
+          "description": "Type of content reported.",
+          "enum": ["testimony", "prayer"]
+        },
+        "targetId": {
+          "type": "string",
+          "description": "Document ID of the reported testimony or prayer request.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetTitle": {
+          "type": "string",
+          "description": "Snapshot title of the reported item for moderator context.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "reason": {
+          "type": "string",
+          "description": "Moderation reason code.",
+          "enum": ["spam", "inappropriate", "offtopic", "other"]
+        },
+        "details": {
+          "type": "string",
+          "description": "Optional additional context provided by reporter.",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "description": "Moderation status.",
+          "enum": ["pending", "resolved", "dismissed"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of report submission."
+        }
+      },
+      "required": [
+        "reporterId",
+        "targetType",
+        "targetId",
+        "targetTitle",
+        "reason",
+        "details",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profiles readable and writable only by the owner."
+    },
+    "/users/{userId}/private/interactions": {
+      "schema": { "$ref": "#/entities/UserInteractions" },
+      "description": "Private owner-only interactions cache (Amens, prayers, favorite verses)."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/UserNotification" },
+      "description": "Real-time notifications isolated per recipient for Amens and completed prayers."
+    },
+    "/testimonies/{testimonyId}": {
+      "schema": { "$ref": "#/entities/Testimony" },
+      "description": "Community testimonies shared by users."
+    },
+    "/testimonies/{testimonyId}/amens/{userId}": {
+      "schema": { "$ref": "#/entities/Amen" },
+      "description": "Per-user Amen affirmations atomically synced with Testimony.amensCount."
+    },
+    "/testimonies/{testimonyId}/encouragements/{encouragementId}": {
+      "schema": { "$ref": "#/entities/Encouragement" },
+      "description": "Prayers and words of encouragement on published testimonies."
+    },
+    "/prayerRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/PrayerRequest" },
+      "description": "Community prayer requests submitted by users."
+    },
+    "/prayerRequests/{requestId}/commitments/{userId}": {
+      "schema": { "$ref": "#/entities/PrayerCommitment" },
+      "description": "Per-user prayer commitments and completions atomically synced with PrayerRequest.prayersCount."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ContentReport" },
+      "description": "Moderation reports created by verified users and reviewed exclusively by admins."
+    }
+  }
+}
